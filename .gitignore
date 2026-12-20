@@ -1,0 +1,41 @@
+# Ambiente Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Banco e dados reais (nunca versionar dados de alunos)
+dados/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Editor / sistema
+.vscode/
+.idea/
+.DS_Store
+
+# Segredos e âncoras (gerados na instalação; nunca versionar)
+config/
+ancoras/
+
+# Banco de demonstração (semear-demo)
+demo/
+
+# Fotos com nomes de pessoas (guardadas fora do repositório)
+docs/referencias/
+
+# Empacotamento (o .exe sai do GitHub Actions e vai ao site por publicar-cliente)
+build/
+dist/
+*.exe
+*.zip
+
+# Segredos, em qualquer lugar
+.env
+.env.*
+*.pem
+*.key
+servidor.json
+cliente.json
+*.bundle

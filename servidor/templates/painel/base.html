@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Painel{% endblock %} — Bastião</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='painel.css') }}">
+</head>
+<body>
+  {% if banco_demo %}<div class="demo">BANCO DE DEMONSTRAÇÃO — dados fictícios</div>{% endif %}
+  {% if usuario %}
+  <header class="topo"><div class="dentro">
+    <span class="marca">Bastião</span>
+    {% set atual = request.endpoint %}
+    <nav class="menu">
+      <a href="{{ url_for('painel.sessoes') }}" class="{{ 'ativo' if atual == 'painel.sessoes' }}">Sessões</a>
+      <a href="{{ url_for('painel.ocorrencias') }}" class="{{ 'ativo' if atual == 'painel.ocorrencias' }}">Ocorrências</a>
+      <a href="{{ url_for('painel.uso_sem_registro') }}" class="{{ 'ativo' if atual == 'painel.uso_sem_registro' }}">Uso sem registro</a>
+      {% if usuario.tipo in ('adm', 'professor') %}
+      <a href="{{ url_for('painel.navegacao') }}" class="{{ 'ativo' if atual == 'painel.navegacao' }}">Navegação</a>
+      {% endif %}
+      <a href="{{ url_for('painel.turmas') }}" class="{{ 'ativo' if atual == 'painel.turmas' }}">Turmas e PINs</a>
+      <a href="{{ url_for('painel.baixar') }}" class="{{ 'ativo' if atual == 'painel.baixar' }}">Baixar o programa</a>
+      {% if usuario.tipo == 'adm' %}
+      <a href="{{ url_for('painel.professores') }}" class="{{ 'ativo' if atual == 'painel.professores' }}">Professores e operadores</a>
+      <a href="{{ url_for('painel.maquinas') }}" class="{{ 'ativo' if atual == 'painel.maquinas' }}">Máquinas</a>
+      <a href="{{ url_for('painel.importar') }}" class="{{ 'ativo' if atual and atual.startswith('painel.importar') }}">Importar alunos</a>
+      {% endif %}
+    </nav>
+    <div class="quem">
+      <span>{{ usuario.nome }}</span>
+      <a href="{{ url_for('painel.trocar_senha') }}">Trocar senha</a>
+      <form method="post" action="{{ url_for('painel.sair') }}">
+        <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+        <button type="submit">Sair</button>
+      </form>
+    </div>
+  </div></header>
+  {% endif %}
+  {% if usuario and burlas_pendentes %}
+  <a class="burla-faixa" href="{{ url_for('painel.ocorrencias') }}#burla-do-login">
+    <strong>{{ instrucao_burla }}</strong>
+    <span>{{ burlas_pendentes }} caso(s) ainda não verificado(s) — ver e marcar como verificado</span>
+  </a>
+  {% endif %}
+  {% if usuario and pins_a_redefinir %}
+  <a class="amarela-faixa" href="{{ url_for('painel.turmas') }}#precisam-de-reset">
+    <strong>{{ pins_a_redefinir }} aluno(s) precisam de reset de PIN</strong> <span>ver</span>
+  </a>
+  {% endif %}
+  <main>
+    {% for categoria, mensagem in get_flashed_messages(with_categories=true) %}
+      <div class="msg {{ categoria }}">{{ mensagem }}</div>
+    {% endfor %}
+    {% block conteudo %}{% endblock %}
+  </main>
+</body>
+</html>

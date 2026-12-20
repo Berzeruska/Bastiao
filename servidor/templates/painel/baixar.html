@@ -1,0 +1,33 @@
+{% extends "painel/base.html" %}
+{% block titulo %}Baixar o programa{% endblock %}
+{% block conteudo %}
+<h1>Baixar o programa dos notebooks</h1>
+{% if publicado %}
+<div class="cartao">
+  <p><strong>Versão {{ publicado.versao }}</strong> — publicada em {{ publicado.publicado_em|hora }}, {{ '%.1f'|format(publicado.tamanho / 1048576) }} MB.</p>
+  <p class="sub">SHA-256 do <span class="mono">Bastiao.zip</span> (para conferir o que foi baixado):</p>
+  <code class="token">{{ publicado.sha256 }}</code>
+  <p class="sub">SHA-256 do <span class="mono">Bastiao.exe</span> que está dentro (para o TI liberar no antivírus):</p>
+  <code class="token">{{ publicado.exe_sha256 }}</code>
+  <p><a class="botao" href="{{ url_for('painel.baixar_zip') }}">Baixar o Bastiao.zip</a></p>
+</div>
+<div class="cartao">
+  <h2 class="sem-topo">Em cada notebook</h2>
+  <ol>
+    <li>O TI já liberou este programa no antivírus e no SmartScreen? Se não, fale com ele antes.</li>
+    <li>No <span class="mono">Bastiao.zip</span>: botão direito, <em>Propriedades</em>, <em>Desbloquear</em>. Depois, <em>Extrair tudo</em>, numa pasta fixa (por exemplo <span class="mono">%LOCALAPPDATA%</span>). Não deixe em Downloads nem abra de dentro do .zip.</li>
+    <li>A pasta <span class="mono">Bastiao</span> fica inteira: não apague, não separe e não ponha nada nela. Senão o notebook aparece como suspeito ou não abre.</li>
+    <li>Abra o <span class="mono">Bastiao.exe</span> de dentro dela. Na primeira vez, digite só o <strong>número escrito atrás do notebook</strong>. Pronto: daí em diante a tela pede o login do aluno.</li>
+  </ol>
+</div>
+{% else %}
+<div class="msg aviso">O programa ainda não foi publicado.</div>
+{% endif %}
+{% if usuario.tipo == 'adm' %}
+<form class="linha cartao" method="post" action="{{ url_for('painel.publicar_programa') }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>Programa novo (o <span class="mono">Bastiao.zip</span> do GitHub) <input type="file" name="arquivo" accept=".zip,application/zip" required></label>
+  <button type="submit">Publicar</button>
+</form>
+{% endif %}
+{% endblock %}

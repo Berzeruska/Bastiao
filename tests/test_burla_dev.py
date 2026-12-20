@@ -1,0 +1,157 @@
+"""Ajustes de 20/11/2026 (segunda rodada): quando a BURLA DO LOGIN dispara,
+--dev sem trava e os comandos de instalação do servidor.
+
+Nenhum teste abre janela (a janela é de mentira)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from cliente import nucleo as N
+from cliente.trava import TAMANHO_JANELA_DEV, configurar_janela, deve_reforcar
+from servidor import regras
+from servidor.cli import main
+from tests.conftest import SENHA_ADM
+from tests.test_ajustes_20nov import JanelaDeMentira
+from tests.test_cliente import Ambiente, InterfaceFalsa, amb, entrar  # noqa: F401 (amb é fixture)
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+
+# ============================= 2. BURLA DO LOGIN só com a máquina em uso
+
+def test_maquina_usada_por_cima_da_tela_e_burla(amb):
+    amb.passar_da_tolerancia()
+    amb.usar(7)
+    assert amb.ocorrencias() == ["uso_sem_sessao"]
+    assert len(regras.ocorrencias_de_burla(amb.con)) == 1
+
+
+def test_maquina_parada_nao_e_burla(amb):
+    amb.passar_da_tolerancia()
+    amb.usar(120, ocioso=120)  # a tela está atrás, mas ninguém mexe
+    assert amb.ocorrencias() == []
+
+
+def test_tela_do_windows_bloqueada_nao_e_burla(amb):
+    amb.passar_da_tolerancia()
+    amb.plataforma.bloqueada = True  # Win+L, Ctrl+Alt+Del ou aviso de administrador
+    amb.usar(60)
+    assert amb.ocorrencias() == []
+
+
+def test_desligamento_normal_nao_e_burla(amb):
+    entrar(amb)
+    amb.nucleo.outro_aluno()
+    amb.passar_da_tolerancia()
+    amb.nucleo.desligamento_comecou()  # o Windows desligando esconde as janelas
+    amb.nucleo.desligamento()
+    amb.usar(20)
+    assert amb.ocorrencias() == []
+
+
+def test_bateria_ou_falta_de_energia_nao_e_burla(amb):
+    entrar(amb)
+    amb.passar_minutos(1)
+    amb.nucleo = amb.novo_nucleo()  # desligou de repente; o cliente volta depois
+    amb.nucleo.iniciar()
+    assert amb.ocorrencias() == []  # nem ocorrência comum: o servidor só fecha a sessão
+    assert regras.burlas_nao_verificadas(amb.con) == 0
+    assert amb.nucleo.aviso_atual() == ""
+
+
+def test_cliente_encerrado_a_forca_fora_da_lista_de_burla():
+    """A antiga (não separava bateria de sabotagem) continua fora. A de 14/12,
+    "fechado_a_forca", entra: o cliente só a manda quando separou os casos."""
+    assert "cliente_encerrado_a_forca" not in regras.TIPOS_BURLA_DO_LOGIN
+    assert "desligamento_inesperado" not in regras.TIPOS_BURLA_DO_LOGIN
+    assert set(regras.TIPOS_BURLA_DO_LOGIN) == {"uso_sem_sessao", "janela_contornada", "fechado_a_forca"}
+
+
+def test_chaves_gravadas_na_cadeia_nao_mudaram():
+    """A troca de nome é só na exibição: os tipos gravados (que entram no hash) são os mesmos."""
+    assert {"uso_sem_sessao", "janela_contornada", "cliente_encerrado_a_forca"} <= regras.TIPOS_OCORRENCIA_DO_CLIENTE
+
+
+# ================================================ 4. --dev nunca liga a trava
+
+def test_dev_abre_janela_comum_que_fecha():
+    janela, fechou = JanelaDeMentira(), []
+    janela.geometry = lambda tamanho: janela.chamadas.append(("geometry", tamanho))
+    configurar_janela(janela, dev=True, ao_fechar_dev=lambda: fechou.append(True))
+    assert janela.atributos == {"-fullscreen": False, "-topmost": False}
+    assert ("geometry", TAMANHO_JANELA_DEV) in janela.chamadas
+    janela.protocolos["WM_DELETE_WINDOW"]()
+    assert fechou == [True]  # o X fecha de verdade
+
+
+def test_sem_dev_a_trava_liga():
+    janela = JanelaDeMentira()
+    configurar_janela(janela, dev=False, ao_fechar_dev=lambda: None)
+    assert janela.atributos == {"-fullscreen": True, "-topmost": True}
+
+
+@pytest.mark.parametrize("modo", [N.LOGIN, N.TELA_APAGADA, N.SESSAO])
+def test_dev_nunca_reaparece_a_cada_250_ms(modo):
+    assert not deve_reforcar(modo, dev=True)
+    assert deve_reforcar(modo, dev=False) == (modo in (N.LOGIN, N.TELA_APAGADA))
+
+
+def test_tela_tk_passa_o_dev_para_a_trava():
+    fonte = (RAIZ / "cliente" / "tela.py").read_text(encoding="utf-8")
+    assert "configurar_janela(self.root, dev, self._fechar_dev)" in fonte
+    assert fonte.count("deve_reforcar(self.nucleo.modo, self.dev)") == 2
+    assert '"-fullscreen"' not in fonte
+    # o botão "Sair" fica por cima e sem barra só fora do --dev
+    assert 'if not self.dev:\n            janela.overrideredirect(True)' in fonte
+
+
+@pytest.mark.parametrize("argumentos,vigia", [(["--dev"], False), (["--tela"], True)])
+def test_dev_desliga_a_vigia_de_burla(amb, tmp_path, monkeypatch, argumentos, vigia):
+    from cliente.configuracao import carregar
+    from cliente.rede import Servidor
+    from cliente.principal import main as main_cliente
+    config = tmp_path / "cliente.json"
+    config.write_text(json.dumps({"servidor": amb.url, "numero": "01", "token": amb.token}))
+    if argumentos == ["--tela"]:  # sem --dev, http://127.0.0.1 não vale: aceita só neste teste
+        monkeypatch.setattr("cliente.principal.carregar", lambda *a, **k: carregar(config, permitir_local=True))
+        monkeypatch.setattr("cliente.principal.Servidor", lambda *a, **k: Servidor(*a, **{**k, "permitir_local": True}))
+    tela = InterfaceFalsa()
+    assert main_cliente(["--config", str(config), *argumentos], interface=tela) == 0
+    nucleo, dev = tela.rodou_com
+    assert (dev, nucleo.vigiar_burla) == (argumentos == ["--dev"], vigia)
+
+
+def test_sem_vigia_janela_fora_da_frente_nao_e_burla(amb):
+    amb.nucleo.vigiar_burla = False  # como no --dev
+    amb.usar(60)
+    assert amb.ocorrencias() == []
+
+
+# ============================================================ comandos de instalação
+
+def test_criar_adm_se_nao_existir_nao_falha_na_reinstalacao(tmp_path, monkeypatch, capsys):
+    banco = tmp_path / "b.sqlite3"
+    monkeypatch.setattr("servidor.cli.getpass.getpass", lambda _t="": SENHA_ADM)
+    assert main(["--banco", str(banco), "criar-adm", "--se-nao-existir"]) == 0
+    assert main(["--banco", str(banco), "criar-adm", "--se-nao-existir"]) == 0
+    assert "já existe" in capsys.readouterr().out
+    assert main(["--banco", str(banco), "criar-adm"]) == 1  # sem a opção, continua avisando
+
+
+def test_sequencia_de_instalacao_funciona_de_verdade(tmp_path, monkeypatch, capsys):
+    """Os comandos de instalação do servidor, em ordem, numa pasta temporária."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("servidor.cli.getpass.getpass", lambda _t="": SENHA_ADM)
+    assert main(["instalar", "--iteracoes-pin", "20000"]) == 0
+    assert main(["iniciar-banco"]) == 0
+    assert main(["criar-adm", "--se-nao-existir"]) == 0
+    assert (tmp_path / "config" / "servidor.json").exists() and (tmp_path / "dados" / "bastiao.sqlite3").exists()
+    assert main(["instalar"]) == 1  # reinstalar nunca troca o pepper
+
+
+# ======================================================= documentos
+
+
+

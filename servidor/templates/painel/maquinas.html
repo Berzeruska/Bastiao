@@ -1,0 +1,127 @@
+{% extends "painel/base.html" %}
+{% block titulo %}Máquinas{% endblock %}
+{% block conteudo %}
+<h1>Máquinas</h1>
+<p class="sub">Cada notebook se cadastra sozinho quando alguém digita o número dele na primeira abertura do programa.</p>
+
+<div class="cartao">
+  <h2>Bloqueio</h2>
+  {% if bloqueio.todas %}
+  <p><span class="selo ruim">DESLIGADO em todos os notebooks</span> O programa se fecha sozinho ao abrir (com internet). Dá para testar, configurar e apagar a pasta.</p>
+  <form method="post" action="{{ url_for('painel.mudar_bloqueio') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="ligado" value="1">
+    <button type="submit">Ligar o bloqueio em todos</button>
+  </form>
+  {% else %}
+  <p><span class="selo bom">Ligado</span> Desligar fecha o programa em todos os notebooks em até 1 minuto (precisa de internet). Religado, volta a travar na próxima abertura do Windows.</p>
+  <form method="post" action="{{ url_for('painel.mudar_bloqueio') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="ligado" value="0">
+    <button class="perigo" type="submit">Desligar o bloqueio em todos</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="cartao">
+  <h2>Senha mestra de cada notebook</h2>
+  <p>Para casos excepcionais: digite a senha do notebook no campo do PIN e o Bastião fecha <strong>só agora</strong>, mesmo sem internet. No próximo logon do Windows ele volta. Cada senha vale para um notebook só, e muda depois de usada (quando o aviso chega ao site).</p>
+  <div class="rolagem tabela">
+  <table>
+    <thead><tr><th>Número</th><th>Máquina</th><th>Senha mestra</th></tr></thead>
+    <tbody>
+    {% for m in senhas_mestras %}
+      <tr><td class="nowrap">{{ m.numero_fisico or '—' }}</td><td>{{ m.nome }}</td><td class="mono senha-do-dia">{{ m.senha }}</td></tr>
+    {% else %}
+      <tr><td colspan="3" class="vazio">Nenhum notebook configurado.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <h3>Manutenção: usos da senha mestra</h3>
+  {% if usos_mestra %}
+  <table>
+    <thead><tr><th>Quando</th><th>Máquina</th><th></th></tr></thead>
+    <tbody>
+    {% for u in usos_mestra %}
+      <tr><td class="nowrap">{{ u.horario|hora }}</td><td>{{ u.maquina_nome }}{% if u.numero_fisico %} (nº {{ u.numero_fisico }}){% endif %}</td>
+        <td><span class="selo">MANUTENÇÃO — senha mestra usada</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="sub">A senha mestra ainda não foi usada.</p>{% endif %}
+</div>
+
+<form class="linha cartao" method="post" action="{{ url_for('painel.registrar_maquina') }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label>Nome <input name="nome" placeholder="NB-ESC-07" required size="14"></label>
+  <label>Número físico (opcional) <input name="numero_fisico" placeholder="07" size="6"></label>
+  <button type="submit">Registrar máquina</button>
+</form>
+
+<div class="rolagem cartao tabela">
+<table>
+  <thead><tr><th>Máquina</th><th>Número físico</th><th>Versão do cliente</th><th>Último uso</th><th>Bloqueio</th><th>Token</th></tr></thead>
+  <tbody>
+  {% for m in maquinas %}
+    <tr class="{{ 'inativo' if m.revogada_em }}">
+      <td>{{ m.nome }}</td>
+      <td class="nowrap">
+        <form class="junto" method="post" action="{{ url_for('painel.numero_fisico', nome=m.nome) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <input name="numero_fisico" value="{{ m.numero_fisico or '' }}" size="4">
+          <button class="pequeno secundario" type="submit">Salvar</button>
+        </form>
+      </td>
+      <td>{% if m.versao_status == 'ok' %}<span class="selo bom">oficial</span>{% elif m.versao_status == 'desconhecida' %}<span class="selo ruim">desconhecida</span>{% elif m.versao_status == 'ausente' %}<span class="selo ruim">sem versão</span>{% else %}<span class="selo">ainda não conectou</span>{% endif %}</td>
+      <td class="nowrap">{{ m.ultimo_uso|hora if m.ultimo_uso else '—' }}</td>
+      <td class="nowrap">
+        {% set desligado = m.id in bloqueio.maquinas %}
+        {% if bloqueio.todas %}<span class="selo ruim">desligado (todos)</span>{% else %}
+        <form class="junto" method="post" action="{{ url_for('painel.mudar_bloqueio') }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="maquina" value="{{ m.nome }}">
+          <input type="hidden" name="ligado" value="{{ '1' if desligado else '0' }}">
+          {% if desligado %}<span class="selo ruim">desligado</span> <button class="pequeno" type="submit">Ligar</button>
+          {% else %}<button class="pequeno secundario" type="submit">Desligar</button>{% endif %}
+        </form>{% endif %}
+      </td>
+      <td class="nowrap">
+        {% if m.revogada_em %}
+          <span class="selo ruim">revogada {{ (m.revogada_em|hora)[:10] }}</span>
+          <form class="junto" method="post" action="{{ url_for('painel.reemitir_token', nome=m.nome) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="pequeno" type="submit">Reemitir token</button>
+          </form>
+        {% else %}
+          <form class="junto" method="post" action="{{ url_for('painel.revogar_maquina', nome=m.nome) }}">
+            <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="pequeno perigo" type="submit">Revogar</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="vazio">Nenhuma máquina registrada.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Versão oficial do cliente</h2>
+<p class="sub">Notebook que se apresentar com outro hash, ou sem hash, fica marcado como suspeito.</p>
+<form class="linha cartao" method="post" action="{{ url_for('painel.registrar_versao') }}">
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+  <label class="esticar">Hash (SHA-256, 64 caracteres) <input name="hash" value="{{ hash_local or '' }}" class="mono" required pattern="[0-9a-fA-F]{64}"></label>
+  <label>Descrição <input name="descricao" placeholder="ex.: v1.0 piloto" size="16"></label>
+  <button type="submit">Registrar versão</button>
+</form>
+{% if hash_local %}<p class="sub">O campo já vem com o hash da pasta <code>cliente/</code> deste servidor.</p>{% endif %}
+<div class="rolagem cartao tabela">
+<table>
+  <thead><tr><th>Hash</th><th>Descrição</th><th>Registrada em</th></tr></thead>
+  <tbody>
+  {% for v in versoes %}
+    <tr><td class="mono">{{ v.hash }}</td><td>{{ v.descricao or '—' }}</td><td class="nowrap">{{ v.registrada_em|hora }}</td></tr>
+  {% else %}
+    <tr><td colspan="3" class="vazio">Nenhuma versão registrada: todas as máquinas aparecem como suspeitas.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}
